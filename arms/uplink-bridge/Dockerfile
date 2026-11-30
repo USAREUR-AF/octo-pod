@@ -11,7 +11,7 @@
 # are mounted at deploy time; the image carries no embedded identity material.
 
 # upstream tag at the time this digest was pinned: latest-dev
-FROM cgr.dev/chainguard/rust@sha256:5cf99a94c5e94cb6741988f77aeb0976ad9d4eb379db80e0ee980cc95c5e5fe6 AS chef
+FROM cgr.dev/chainguard/rust@sha256:9fcc7793c43f650f16098a352ba7b435e481b92028df223ff34d15934a1abb79 AS chef
 USER root
 # DEPENDENCIES COMPILE IN THEIR OWN LAYER. cargo-chef reduces the workspace to its
 # manifests and Cargo.lock (recipe.json), and `cook` compiles every dependency from that
@@ -34,7 +34,7 @@ COPY . .
 RUN cargo build --release --locked -p uplink-bridge
 
 # upstream tag at the time this digest was pinned: latest
-FROM cgr.dev/chainguard/glibc-dynamic@sha256:671a621016fb33812136dea6182b1db957996d3c8c618187aaf86abd9b14af53
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:92f18a7d6956f570a5ebe603c65a7d44ed936f25bed1e392456fbeb74a5ab53a
 WORKDIR /
 COPY --from=rust-builder /build/target/release/uplink-bridge /usr/local/bin/uplink-bridge
 COPY --from=rust-builder /build/LICENSE /build/NOTICE /build/THIRD_PARTY_LICENSES.md /usr/share/doc/octo-pod/
