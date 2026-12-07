@@ -179,7 +179,7 @@ jobs:
       # ships the documentation that matches it, listed in SHA256SUMS and covered by the
       # same signature and provenance as everything else. A copy of the repository
       # without tools/build-docs.py skips this step and releases without it.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         if: (startsWith(github.ref, 'refs/tags/octo-pod-v') || inputs.build_docs) && hashFiles('tools/build-docs.py') != ''
         with:
           tool: mdbook@0.5.4
@@ -383,7 +383,7 @@ jobs:
         id: publish
         continue-on-error: true
         if: startsWith(github.ref, 'refs/tags/octo-pod-v')
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: |
             dist/*.tar.gz
