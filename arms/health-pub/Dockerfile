@@ -19,7 +19,7 @@
 # a thing whose only job is to report. The privileged half stays on the host.
 
 # upstream tag at the time this digest was pinned: latest-dev
-FROM cgr.dev/chainguard/rust@sha256:9fcc7793c43f650f16098a352ba7b435e481b92028df223ff34d15934a1abb79 AS chef
+FROM cgr.dev/chainguard/rust@sha256:86fe4908f79f6b16c0e59263f49fcbf424ec25e8a07258986e47fc0a541ebbc9 AS chef
 USER root
 # DEPENDENCIES COMPILE IN THEIR OWN LAYER. cargo-chef reduces the workspace to its
 # manifests and Cargo.lock (recipe.json), and `cook` compiles every dependency from that
@@ -42,7 +42,7 @@ COPY . .
 RUN cargo build --release --locked -p octo-health-pub
 
 # upstream tag at the time this digest was pinned: latest
-FROM cgr.dev/chainguard/glibc-dynamic@sha256:92f18a7d6956f570a5ebe603c65a7d44ed936f25bed1e392456fbeb74a5ab53a
+FROM cgr.dev/chainguard/glibc-dynamic@sha256:4f076ea9e26eb05353ab8aa0af7c43f0f6086152a52dc30b212dbdd7147565c3
 WORKDIR /
 COPY --from=rust-builder /build/target/release/octo-health-pub /usr/local/bin/octo-health-pub
 COPY --from=rust-builder /build/LICENSE /build/NOTICE /build/THIRD_PARTY_LICENSES.md /usr/share/doc/octo-pod/
