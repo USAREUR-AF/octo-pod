@@ -7,7 +7,7 @@
 # repository is, so it can put the pull request's checkout there.
 
 # upstream tag at the time this digest was pinned: latest
-FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:3428d0a90b1e7efbe2ba947bd1d0c9a70594986b4b6553804547f1fb24cfc92f
+FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:7b4e08f06ddb4aa715002abe8c24253d6304b52536ac027cd245134fafb44d37
 COPY . $SRC/octo-pod
 WORKDIR $SRC/octo-pod
 COPY .clusterfuzzlite/build.sh $SRC/
