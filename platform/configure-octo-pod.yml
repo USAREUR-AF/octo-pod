@@ -1588,7 +1588,7 @@
 
     - name: partner-arm — reap arm units no declaration names
       ansible.builtin.shell: |
-        systemctl stop "{{ item | basename | regex_replace('\\.container$', '') }}.service" 2>/dev/null || true
+        systemctl stop "{{ item | basename | splitext | first }}.service" 2>/dev/null || true
         rm -f "{{ item }}"
       loop: >-
         {{ _arm_units.files | map(attribute='path')
@@ -1953,7 +1953,7 @@
 
     - name: egress — reap egress units no declaration names
       ansible.builtin.shell: |
-        systemctl stop "{{ item | basename | regex_replace('\\.container$', '') }}.service" 2>/dev/null || true
+        systemctl stop "{{ item | basename | splitext | first }}.service" 2>/dev/null || true
         rm -f "{{ item }}"
       loop: >-
         {{ _egress_on_disk.files | map(attribute='path')
