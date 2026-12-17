@@ -730,6 +730,22 @@
         quiet: true
       tags: [always]
 
+    # An audit sink puts the site that received the data into each record it makes, and does
+    # not start without it. There is no default: a guessed name would be in every record.
+    # Refused here, before the pen's units change, so the sinks that are running keep running.
+    - name: publishers — the audit sinks can name this pod's site
+      ansible.builtin.assert:
+        that:
+          - audit_receiving_site | default('', true) is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+        fail_msg: >-
+          This pod has no valid receiving site, and its audit sinks do not start without one.
+          The pen and its audit sinks were not changed. Declare it, then apply again:
+          sudo octo-pod set-site <name>
+          (letters, digits, dots, dashes and underscores, starting with a letter or digit;
+          it is audit_receiving_site in host_vars/{{ inventory_hostname }}/00-site.yml)
+        quiet: true
+      tags: [always]
+
     # A LISTENING arm owns a port on this box, so two of them may not share one. A
     # DIAL-OUT arm (kind: tcp-connect) owns no local port — the port belongs to the
     # sensor it dials — so it carries `target: host:port` and is validated on that
@@ -777,6 +793,21 @@
           Every arm needs a feed matching [A-Za-z0-9_-], and — if enabled — an
           allow_sources of real IPv4 addresses. Ids must be unique across peers+arms.
       # `always`, not a tag list: a gate you can skip with --skip-tags is not a gate.
+      tags: [always]
+
+    # A sink's writer ID is pen_id plus the publisher's id. It names the state directory too.
+    - name: publishers — every audit sink has a valid writer ID
+      ansible.builtin.assert:
+        that: _bad_writer_ids | length == 0
+        fail_msg: >-
+          Not valid as audit writer IDs: {{ _bad_writer_ids | join(', ') }}. pen_id in
+          10-pod.yml and every peer and arm id may hold only letters, digits, dashes and
+          underscores. The pen and its audit sinks were not changed.
+        quiet: true
+      vars:
+        _bad_writer_ids: >-
+          {{ audit_sink_suffixes | map('regex_replace', '^', pen_id)
+             | reject('match', '^[A-Za-z0-9_-]+$') | list }}
       tags: [always]
 
     - name: publishers — declared but not provisioned
@@ -1127,90 +1158,9 @@
       ansible.builtin.meta: flush_handlers
       tags: [always]
 
-    # Quadlet units instead of a compose file (docs/design-podman-migration.md).
-    # The .env indirection is gone: everything it carried is inlined at render.
-    - name: pen — router quadlet
-      ansible.builtin.template:
-        src: pen/octo-pen-zenoh-router.container.j2
-        dest: /etc/containers/systemd/octo-pen-zenoh-router.container
-        mode: "0644"
-      notify:
-        - reload systemd
-        - restart pen router
-      tags: [pen, onboard]
-
-    - name: pen — catch-all audit sink quadlet
-      ansible.builtin.template:
-        src: pen/octo-pen-audit-sink.container.j2
-        dest: /etc/containers/systemd/octo-pen-audit-sink.container
-        mode: "0644"
-      vars:
-        sink_suffix: ""
-        sink_key: "{{ pen_namespace }}/**"
-        sink_sub_id: "{{ pen_id }}"
-      notify: reload systemd
-      tags: [pen, onboard]
-
-    # One sink unit per declared publisher, from the same data as the ACL — a
-    # namespace that can be written is a namespace that is watched.
-    - name: pen — per-publisher audit sink quadlets
-      ansible.builtin.template:
-        src: pen/octo-pen-audit-sink.container.j2
-        dest: "/etc/containers/systemd/octo-pen-audit-sink-{{ item.id }}.container"
-        mode: "0644"
-      vars:
-        sink_suffix: "-{{ item.id }}"
-        sink_key: "{{ item.namespace }}"
-        sink_sub_id: "{{ pen_id }}-{{ item.id }}"
-      loop: "{{ active_peers + active_arms }}"
-      loop_control: { label: "{{ item.id }}" }
-      notify: reload systemd
-      tags: [pen, onboard]
-
-    # The downlink namespace is written by the downlink bridge, so it is watched like any
-    # other written namespace: one sink, from the same declaration that grants the write.
-    - name: pen — downlink audit sink quadlet
-      ansible.builtin.template:
-        src: pen/octo-pen-audit-sink.container.j2
-        dest: /etc/containers/systemd/octo-pen-audit-sink-downlink.container
-        mode: "0644"
-      vars:
-        sink_suffix: "-downlink"
-        sink_key: "downlink/**"
-        sink_sub_id: "{{ pen_id }}-downlink"
-      when: (downlink_users | default([], true)) | length > 0
-      notify: reload systemd
-      tags: [pen, egress, onboard]
-
-    # Removal converges too: a sink unit no declaration names is stopped and
-    # deleted, not left running with a valid credential. The unit-file set on
-    # disk IS the declared set — same source the ACL renders from.
-    - name: pen — find sink units on disk
-      ansible.builtin.find:
-        paths: /etc/containers/systemd
-        patterns: "octo-pen-audit-sink*.container"
-      register: _sink_units
-      tags: [pen, onboard]
-
-    - name: pen — reap sink units no declaration names
-      ansible.builtin.shell: |
-        systemctl stop "{{ item | basename | regex_replace('\\.container$', '') }}.service" 2>/dev/null || true
-        rm -f "{{ item }}"
-      loop: >-
-        {{ _sink_units.files | map(attribute='path')
-           | reject('in', _declared_sink_files) | list }}
-      vars:
-        _declared_sink_files: >-
-          {{ ['/etc/containers/systemd/octo-pen-audit-sink.container']
-             + ((active_peers + active_arms)
-                | map(attribute='id')
-                | map('regex_replace', '^(.*)$', '/etc/containers/systemd/octo-pen-audit-sink-\1.container')
-                | list)
-             + (['/etc/containers/systemd/octo-pen-audit-sink-downlink.container']
-                if (downlink_users | default([], true)) | length > 0 else []) }}
-      changed_when: true
-      notify: reload systemd
-      tags: [pen, onboard]
+    # Images and audit state come before the unit files. If either fails, the units on disk
+    # still describe what is running, and the next run sees the same changes again.
+    #
     # The one hard invariant in the whole ordering: images must be local before anything
     # tries to start. Everything else — when they are pulled, from which registry, over
     # the internet or the mesh — is arrangement. Assert it HERE, where it is true, rather
@@ -1257,6 +1207,131 @@
              | selectattr('rc', 'ne', 0) | map(attribute='item') | list }}
       tags: [pen, onboard]
 
+    # A sink numbers each batch by its time in milliseconds, always above the last number,
+    # which it keeps in watermark.json: a clock that steps back repeats none. It refuses to
+    # start without that file. The file is made here, once per writer ID: `creates` skips it
+    # on every later run, and the sink refuses a second one itself. 0 is right for a new
+    # sink: it has written no batch. If the file is lost, this task makes a new one and
+    # reports it as changed.
+    - name: pen — audit state directories
+      ansible.builtin.file:
+        path: "{{ pen_state_dir }}/audit-state/{{ pen_id }}{{ item }}"
+        state: directory
+        owner: "{{ audit_runtime_uid }}"
+        group: "{{ audit_runtime_uid }}"
+        mode: "0700"
+      loop: "{{ audit_sink_suffixes }}"
+      loop_control: { label: "{{ pen_id }}{{ item }}" }
+      tags: [pen, onboard]
+
+    - name: pen — first audit state, once per sink
+      ansible.builtin.command:
+        argv:
+          - podman
+          - run
+          - --rm
+          - --network=none
+          - --env=AUDIT_SUBSCRIBER_ENDPOINT=tls/penhost:{{ pen_listen_port }}
+          - --env=AUDIT_SUBSCRIBER_ID={{ pen_id }}{{ item }}
+          - --env=AUDIT_SUBSCRIBER_RECEIVING_SITE={{ audit_receiving_site }}
+          - --env=AUDIT_SUBSCRIBER_STATE_DIR=/var/lib/audit-subscriber
+          - --volume={{ pen_state_dir }}/audit-state/{{ pen_id }}{{ item }}:/var/lib/audit-subscriber
+          - "{{ audit_image }}"
+          - --initialize-state-after
+          - "0"
+        creates: "{{ pen_state_dir }}/audit-state/{{ pen_id }}{{ item }}/watermark.json"
+      loop: "{{ audit_sink_suffixes }}"
+      loop_control: { label: "{{ pen_id }}{{ item }}" }
+      tags: [pen, onboard]
+
+    # Quadlet units instead of a compose file (docs/design-podman-migration.md).
+    # The .env indirection is gone: everything it carried is inlined at render.
+    - name: pen — router quadlet
+      ansible.builtin.template:
+        src: pen/octo-pen-zenoh-router.container.j2
+        dest: /etc/containers/systemd/octo-pen-zenoh-router.container
+        mode: "0644"
+      notify:
+        - reload systemd
+        - restart pen router
+      tags: [pen, onboard]
+
+    - name: pen — catch-all audit sink quadlet
+      ansible.builtin.template:
+        src: pen/octo-pen-audit-sink.container.j2
+        dest: /etc/containers/systemd/octo-pen-audit-sink.container
+        mode: "0644"
+      vars:
+        sink_suffix: ""
+        sink_key: "{{ pen_namespace }}/**"
+        sink_sub_id: "{{ pen_id }}"
+      register: _pen_sink_unit
+      notify: reload systemd
+      tags: [pen, onboard]
+
+    # One sink unit per declared publisher, from the same data as the ACL — a
+    # namespace that can be written is a namespace that is watched.
+    - name: pen — per-publisher audit sink quadlets
+      ansible.builtin.template:
+        src: pen/octo-pen-audit-sink.container.j2
+        dest: "/etc/containers/systemd/octo-pen-audit-sink-{{ item.id }}.container"
+        mode: "0644"
+      vars:
+        sink_suffix: "-{{ item.id }}"
+        sink_key: "{{ item.namespace }}"
+        sink_sub_id: "{{ pen_id }}-{{ item.id }}"
+      loop: "{{ active_peers + active_arms }}"
+      loop_control: { label: "{{ item.id }}" }
+      register: _publisher_sink_units
+      notify: reload systemd
+      tags: [pen, onboard]
+
+    # The downlink namespace is written by the downlink bridge, so it is watched like any
+    # other written namespace: one sink, from the same declaration that grants the write.
+    - name: pen — downlink audit sink quadlet
+      ansible.builtin.template:
+        src: pen/octo-pen-audit-sink.container.j2
+        dest: /etc/containers/systemd/octo-pen-audit-sink-downlink.container
+        mode: "0644"
+      vars:
+        sink_suffix: "-downlink"
+        sink_key: "downlink/**"
+        sink_sub_id: "{{ pen_id }}-downlink"
+      when: (downlink_users | default([], true)) | length > 0
+      register: _downlink_sink_unit
+      notify: reload systemd
+      tags: [pen, egress, onboard]
+
+    # Removal converges too: a sink unit no declaration names is stopped and
+    # deleted, not left running with a valid credential. The unit-file set on
+    # disk IS the declared set — same source the ACL renders from.
+    - name: pen — find sink units on disk
+      ansible.builtin.find:
+        paths: /etc/containers/systemd
+        patterns: "octo-pen-audit-sink*.container"
+      register: _sink_units
+      tags: [pen, onboard]
+
+    - name: pen — reap sink units no declaration names
+      ansible.builtin.shell: |
+        systemctl stop "{{ item | basename | splitext | first }}.service" 2>/dev/null || true
+        rm -f "{{ item }}"
+      loop: >-
+        {{ _sink_units.files | map(attribute='path')
+           | reject('in', _declared_sink_files) | list }}
+      vars:
+        _declared_sink_files: >-
+          {{ ['/etc/containers/systemd/octo-pen-audit-sink.container']
+             + ((active_peers + active_arms)
+                | map(attribute='id')
+                | map('regex_replace', '^(.*)$', '/etc/containers/systemd/octo-pen-audit-sink-\1.container')
+                | list)
+             + (['/etc/containers/systemd/octo-pen-audit-sink-downlink.container']
+                if (downlink_users | default([], true)) | length > 0 else []) }}
+      changed_when: true
+      notify: reload systemd
+      tags: [pen, onboard]
+
     # Generate + start. daemon_reload runs the Quadlet generator over the unit
     # files just rendered; `state: started` is idempotent — a running unit is a
     # no-op, a missing one starts. The router blocks in "starting" until its
@@ -1267,16 +1342,23 @@
         daemon_reload: true
       tags: [pen, onboard]
 
+    # A running sink keeps its old image and settings until it restarts, so a sink whose
+    # unit file changed is restarted and the others are left alone.
     - name: pen — up
       ansible.builtin.systemd:
         name: "{{ item }}"
-        state: started
+        state: "{{ 'restarted' if item in _changed_sinks else 'started' }}"
       loop: >-
-        {{ ['octo-pen-zenoh-router.service', 'octo-pen-audit-sink.service']
-           + ((active_peers + active_arms)
-              | map(attribute='id')
-              | map('regex_replace', '^(.*)$', 'octo-pen-audit-sink-\1.service')
-              | list) }}
+        {{ ['octo-pen-zenoh-router.service']
+           + (audit_sink_suffixes
+              | map('regex_replace', '^(.*)$', 'octo-pen-audit-sink\1.service') | list) }}
+      vars:
+        _changed_sinks: >-
+          {{ ((([''] if _pen_sink_unit is changed else [])
+               + (_publisher_sink_units.results | default([]) | selectattr('changed')
+                  | map(attribute='item.id') | map('regex_replace', '^', '-') | list)
+               + (['-downlink'] if _downlink_sink_unit is changed else []))
+              | map('regex_replace', '^(.*)$', 'octo-pen-audit-sink\1.service') | list) }}
       tags: [pen, onboard]
 
     # The router restart above orphans every sink that was already running, because they

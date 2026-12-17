@@ -91,7 +91,7 @@ ESC
 }
 
 need_identity() {
-  [ -f "$INV" ] || die "no $INV — this box is not a pod yet. Run: octo-pod join --setup-key-file <PATH> --mgmt <URL> --pod <name>"
+  [ -f "$INV" ] || die "no $INV — this box is not a pod yet. Run: octo-pod join --setup-key-file <PATH> --mgmt <URL> --pod <name> --site <site>"
 }
 
 ap() { need_ansible; need_identity; ( cd "$ANSIBLE_DIR" && run ansible-playbook -i "$INV" "$@" ) || escalate; }
@@ -150,18 +150,19 @@ DONE
 
   Next, one of these:
 
-    sudo octo-pod join --setup-key-file <PATH> --mgmt https://<netbird-host> --pod <name>
+    sudo octo-pod join --setup-key-file <PATH> --mgmt https://<netbird-host> --pod <name> --site <site>
 
     The key is a credential. --setup-key <KEY> still works, but puts it in your
     shell history; --setup-key-file keeps it out, and `--setup-key -` reads stdin.
         ...if this pod joins a mesh. Writes the identity, enrols, converges, verifies.
 
-    sudo octo-pod init --pod <name>
+    sudo octo-pod init --pod <name> --site <site>
         ...if it does not. A pod that captures and retains locally and releases
         nothing is a complete pod. Follow it with 'sudo octo-pod apply'.
 
   Lowercase letters, digits and hyphens for <name>. It is also the mesh peer name
-  and the slot alias, and the three must be the same string.
+  and the slot alias, and the three must be the same string. <site> is the site that
+  receives this pod's data; the pen's audit sinks need it.
 
 DONE
     fi
@@ -179,14 +180,15 @@ DONE
   init)
     shift
     [ "$(id -u)" = 0 ] || die "run with sudo"
-    POD=""
+    POD=""; SITE=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --pod) if [ $# -lt 2 ] || [ -z "$2" ]; then die "--pod needs a name"; fi; POD="$2"; shift 2 ;;
-        *) die "unknown option: $1 (usage: octo-pod init --pod <name>)" ;;
+        --site) if [ $# -lt 2 ] || [ -z "$2" ]; then die "--site needs a name"; fi; SITE="$2"; shift 2 ;;
+        *) die "unknown option: $1 (usage: octo-pod init --pod <name> [--site <site>])" ;;
       esac
     done
-    [ -n "$POD" ] || die "usage: octo-pod init --pod <name>
+    [ -n "$POD" ] || die "usage: octo-pod init --pod <name> [--site <site>]
 
   <name> becomes this pod's handle: its directory under $ETC, its inventory host, and
   the name it would use on a mesh if it ever joins one. Lowercase letters, digits and
@@ -195,6 +197,9 @@ DONE
       || die "'$POD' must be lowercase letters, digits and dashes, starting with a
   letter or digit — it becomes a directory name, an inventory host and part of a
   certificate subject."
+    [ -z "$SITE" ] || [[ "$SITE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] \
+      || die "--site must be letters, digits, dots, dashes and underscores, starting with a
+  letter or digit. Nothing was written."
     [ -f "$INV" ] && die "$ETC already holds an identity. Nothing was changed.
   Adding publishers is 'octo-pod add-arm'; this command makes a pod, once."
     need_ansible
@@ -208,12 +213,14 @@ DONE
     printf '[octopod]\noctopod ansible_connection=local\n\n[octopod:vars]\nansible_python_interpreter=/usr/bin/python3\n' > "$tmp/inventory.ini"
     ( cd "$ANSIBLE_DIR" && run ansible-playbook -i "$tmp/inventory.ini" write-identity.yml \
         -e "pod_name=$POD" ) || escalate
+    if [ -n "$SITE" ]; then run "$BIN/octo-pod-declare" set-site "$SITE" || escalate; fi
     # BY COMMAND, NOT BY HAND. This used to end by telling the operator to edit
     # 05-fabric.yml if they wanted to join a mesh later — the one thing every other
     # declaration has a verb precisely to avoid. A typo in a management URL presents as
     # `netbird up` hanging with no error, which is a bad afternoon for a saved keystroke.
     printf '\nThis pod captures locally and joins nothing. That is a complete pod.\n'
     printf '\nNext:\n'
+    [ -n "$SITE" ] || printf '  sudo octo-pod set-site <site>                      the site that receives its data; apply needs it\n'
     printf '  sudo octo-pod apply                                build the pen and start it\n'
     printf '\nTo join a mesh later:\n'
     printf '  sudo octo-pod set-mesh --mgmt https://<netbird-host>   record which mesh\n'
@@ -265,7 +272,7 @@ DONE
     ;;
 
   # ---- declarations: edit, then step 3 --------------------------------------
-  add-arm|add-peer|set-lan|set-mesh|set-firewall|release)
+  add-arm|add-peer|set-lan|set-mesh|set-firewall|set-site|release)
     v="$1"; shift; run "$BIN/octo-pod-declare" "$v" "$@" || escalate
     printf '\nDeclared. Nothing on the pod has changed yet:\n  octo-pod check\n  octo-pod apply\n' ;;
 

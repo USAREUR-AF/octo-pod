@@ -93,7 +93,7 @@ _octo_pod() {
   local verbs="bootstrap join init apply check status top get describe logs certs edit
                verify verify-clean verify-flowing
                upgrade version identity test fetch-images build-images
-               add-arm add-peer set-lan set-mesh set-firewall release remove-arm remove-peer egress peer remote"
+               add-arm add-peer set-lan set-mesh set-firewall set-site release remove-arm remove-peer egress peer remote"
 
   # Which verb are we in? First non-flag word after the command.
   for (( i=1; i < COMP_CWORD; i++ )); do
@@ -127,7 +127,7 @@ _octo_pod() {
     # --feed, --description. An address or a port completed from anything but the
     # operator's own knowledge is a guess wearing the costume of a fact, and --from in
     # particular is the ONLY access control an arm has.
-    --addr|--from|--bind|--udp|--tcp|--dial|--setup-key|--feed|--description|--dest|--key|--max-clients|--replay|--ca-fingerprint|--router-ip|--prefix)
+    --addr|--from|--bind|--udp|--tcp|--dial|--setup-key|--feed|--description|--dest|--key|--max-clients|--replay|--ca-fingerprint|--router-ip|--prefix|--site)
       return ;;
     # A PATH, unlike the key itself, is a fine thing to complete: it is not the secret,
     # and completing it is what makes --setup-key-file the easier habit than pasting the
@@ -161,9 +161,9 @@ _octo_pod() {
     remove-peer)
       _octo_pod_reply < <(compgen -W "$(_octo_pod_ids 20-peers.yml)" -- "$cur") ;;
     join)
-      _octo_pod_reply < <(compgen -W "--setup-key-file --setup-key --mgmt --pod" -- "$cur") ;;
+      _octo_pod_reply < <(compgen -W "--setup-key-file --setup-key --mgmt --pod --site" -- "$cur") ;;
     init)
-      _octo_pod_reply < <(compgen -W "--pod" -- "$cur") ;;
+      _octo_pod_reply < <(compgen -W "--pod --site" -- "$cur") ;;
     edit)
       if [ "$COMP_CWORD" -eq 2 ]; then
         _octo_pod_reply < <(compgen -W "arms" -- "$cur")

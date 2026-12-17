@@ -316,5 +316,31 @@ class Declare(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("SSH stays open to the mesh ONLY", out)
 
+    # set-site
+
+    def test_set_site_writes_and_then_replaces(self):
+        self.s.write("00-site.yml", 'lan_iface: "eth1"\naudit_receiving_site: ""\n')
+        for name in ("site-a", "Site_B.2"):
+            rc, out = self.run_declare("set-site", name)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(yaml.safe_load(self.s.read("00-site.yml")),
+                             {"lan_iface": "eth1", "audit_receiving_site": name})
+
+    def test_set_site_on_a_file_without_the_line_or_no_file(self):
+        rc, out = self.run_declare("set-site", "7")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(yaml.safe_load(self.s.read("00-site.yml")), {"audit_receiving_site": "7"})
+        self.s.write("00-site.yml", "lan_prefix: 24")
+        self.run_declare("set-site", "site-a")
+        self.assertEqual(yaml.safe_load(self.s.read("00-site.yml")),
+                         {"lan_prefix": 24, "audit_receiving_site": "site-a"})
+
+    def test_set_site_refusals(self):
+        self.refused("usage: octo-pod set-site <name>", "set-site")
+        for name in ("a b", "a\nb", "a\n", ".a", "a/b", "a%b", 'a"'):
+            with self.subTest(name=name):
+                self.refused("is not a site name", "set-site", name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

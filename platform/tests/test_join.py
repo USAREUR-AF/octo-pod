@@ -30,6 +30,7 @@ class JoinTests(unittest.TestCase):
         self.doubles = self.root / 'doubles'
         self.doubles.mkdir()
         self.script(self.bin / 'octo-pod-identity', 'echo identity >> "$TEST_LOG"')
+        self.script(self.bin / 'octo-pod-declare', 'echo "declare $*" >> "$TEST_LOG"')
         self.script(self.doubles / 'id', 'echo 0')
         self.script(self.doubles / 'podman', 'exit 0')
         self.script(self.doubles / 'sleep', 'echo sleep >> "$TEST_LOG"')
@@ -56,12 +57,13 @@ esac''')
     def status(url='https://mgmt.example.invalid', connected=True):
         return json.dumps({'management': {'url': url, 'connected': connected}})
 
-    def run_join(self, requested='https://mgmt.example.invalid', status=None, **extra):
+    def run_join(self, requested='https://mgmt.example.invalid', status=None,
+                 site=('--site', 'site-a'), **extra):
         env = dict(os.environ, PATH=str(self.doubles) + os.pathsep + os.environ['PATH'],
                    TEST_LOG=str(self.log), OCTO_POD_ETC=str(self.root / 'etc'),
                    FIXTURE_STATUS=self.status() if status is None else status, **extra)
         r = subprocess.run(['bash', str(self.bin / 'octo-pod-join'),
-                            '--setup-key', 'synthetic-key', '--mgmt', requested, '--pod', 'pod-test'],
+                            '--setup-key', 'synthetic-key', '--mgmt', requested, '--pod', 'pod-test', *site],
                            env=env, capture_output=True, text=True, timeout=10)
         self.assertNotIn('synthetic-key', r.stdout + r.stderr)
         return r, self.log.read_text().splitlines()
@@ -78,6 +80,34 @@ esac''')
         self.assertIn('Joined.', r.stdout)
         self.assertLess(calls.index('netbird'), next(i for i,c in enumerate(calls) if '--tags images' in c))
         self.assertIn('verify-octo-pod.yml', calls[-1])
+
+    def test_the_receiving_site_is_declared_before_enrolment(self):
+        for site in [('--site', 'site-a'), ('--site=site-a',)]:
+            with self.subTest(site=site):
+                self.log.write_text('')
+                r, calls = self.run_join(site=site)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(calls[:2], ['identity', 'declare set-site site-a'])
+
+    def test_no_or_bad_receiving_site_is_refused_before_anything_runs(self):
+        for site in [(), ('--site', 'a b'), ('--site', '-a'), ('--site', 'a\nb')]:
+            with self.subTest(site=site):
+                r, calls = self.run_join(site=site)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn('--site', r.stderr)
+                self.assertEqual(calls, [])
+
+    def test_a_pod_that_declares_its_site_joins_without_the_flag(self):
+        site_file = self.root / 'etc/host_vars/pod-test/00-site.yml'
+        site_file.parent.mkdir(parents=True)
+        site_file.write_text('audit_receiving_site: ""\n')
+        r, calls = self.run_join(site=())
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(calls, [])
+        site_file.write_text('audit_receiving_site: "site-a"\n')
+        r, calls = self.run_join(site=())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(any(c.startswith('declare') for c in calls), calls)
 
     def test_matching_ipv6(self):
         r, _ = self.run_join('https://[2001:db8::1]', self.status('https://[2001:db8::1]'))

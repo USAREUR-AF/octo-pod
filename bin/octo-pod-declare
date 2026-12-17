@@ -2,12 +2,13 @@
 # SPDX-FileCopyrightText: 2026 U.S. Federal Government (in countries where recognized)
 # SPDX-License-Identifier: Apache-2.0
 """
-octo-pod add-arm / add-peer / set-lan / release — edit the declaration, never by hand.
+octo-pod add-arm / add-peer / set-lan / set-site / release — edit the declaration, never by hand.
 
     octo-pod add-arm  radar1 --udp 48021 --from 10.1.2.3 --feed cat62-v1
     octo-pod add-arm  radar-one  --dial 192.0.2.104:9000 --framing len32be
     octo-pod add-peer acme
     octo-pod set-lan  --iface eth1 --addr 10.1.2.10/24
+    octo-pod set-site site-a
     octo-pod release  radar1 --slot ~/slot --ca-fingerprint SHA256:<hex>
 
 DESIGN: this edits the DECLARATION and nothing else. It does not touch the pen, mint a
@@ -35,6 +36,8 @@ import octo_pod_slot as slotlib  # noqa: E402  (the slot bundle, authenticated)
 # tested.
 ETC = pathlib.Path(os.environ.get("OCTO_POD_ETC", "/etc/octo-pod"))
 FEED_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+# The playbook asserts the same rule: the name goes into an Environment= line of a unit file.
+SITE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def die(msg):
@@ -45,7 +48,7 @@ def pod_dir():
     hv = ETC / "host_vars"
     pods = [p for p in hv.iterdir() if p.is_dir()] if hv.is_dir() else []
     if not pods:
-        die(_critical("no pod identity under {v0} — run 'octo-pod join --setup-key-file <PATH> --mgmt <URL> --pod <name>' first", v0=hv))
+        die(_critical("no pod identity under {v0} — run 'octo-pod join --setup-key-file <PATH> --mgmt <URL> --pod <name> --site <site>' first", v0=hv))
     if len(pods) > 1:
         die(_critical('more than one pod under {v0}: {v1}', v0=hv, v1=[p.name for p in pods]))
     return pods[0]
@@ -117,7 +120,7 @@ def main():
 
     ap = argparse.ArgumentParser(prog="octo-pod add-arm|add-peer", add_help=True)
     ap.add_argument("verb", choices=["add-arm", "add-peer", "set-lan", "set-mesh", "set-firewall",
-                                    "release"])
+                                    "set-site", "release"])
     ap.add_argument("id", nargs="?")
     ap.add_argument("--udp", type=int, help=_tr("UDP port this publisher sends to"))
     ap.add_argument("--tcp", type=int, help=_tr("TCP port this publisher connects to"))
@@ -187,6 +190,24 @@ def main():
                       "--ssh-from <jump host>/32")
             print("  apply keeps the new ruleset only if the mesh and the fabric router still accept\n"
                   "  new connections, and puts the previous one back otherwise")
+        print("\nNothing on the pod has changed yet. Next:\n  octo-pod check\n  octo-pod apply")
+        return 0
+
+    # set-site: the name the audit sinks give as the site that received the data.
+    if args.verb == "set-site":
+        if not args.id:
+            die(_critical("usage: octo-pod set-site <name>"))
+        if not SITE_RE.fullmatch(args.id):
+            die(_critical('{v0!r} is not a site name: letters, digits, dots, dashes and underscores, starting with a letter or digit', v0=args.id))
+        site = d / "00-site.yml"
+        text = site.read_text() if site.exists() else ""
+        line = f'audit_receiving_site: "{args.id}"'
+        if re.search(r"^audit_receiving_site:", text, re.M):
+            text = re.sub(r"^audit_receiving_site:.*$", line, text, count=1, flags=re.M)
+        else:
+            text += ("\n" if text and not text.endswith("\n") else "") + line + "\n"
+        site.write_text(text)
+        print(f"set {site}:\n  audit_receiving_site: {args.id}")
         print("\nNothing on the pod has changed yet. Next:\n  octo-pod check\n  octo-pod apply")
         return 0
 
@@ -282,7 +303,10 @@ def main():
         print(f"set {fab}:\n" + "\n".join(wrote))
         if args.mgmt:
             print("\nThat records WHICH mesh. It does not join one — that needs a setup key:")
-            print(f"  sudo octo-pod join --setup-key <KEY> --mgmt {args.mgmt} --pod {d.name}")
+            site = d / "00-site.yml"
+            declared = site.exists() and (load(site) or {}).get("audit_receiving_site")
+            print(f"  sudo octo-pod join --setup-key <KEY> --mgmt {args.mgmt} --pod {d.name}"
+                  + ("" if declared else " --site <site>"))
         else:
             print("\nNothing on the pod has changed yet. Next:\n  octo-pod check\n  octo-pod apply")
         return 0

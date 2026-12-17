@@ -21,6 +21,7 @@ HELP = [
     ('', N_('                                           correct the same sensor; check, then apply')),
     ('     octo-pod add-peer <id> [--from <ip>]  ', N_('--from: it dials the pen over the LAN from there')),
     ('     octo-pod set-lan --iface <if> --addr <ip>/<prefix> [--ssh-from <jump host>/32]', ''),
+    ('     octo-pod set-site <name>              ', N_('the site that receives the data; the audit sinks need it')),
     ('     octo-pod set-firewall on|off          ', N_('deny by default; openings come from the declarations')),
     ('     octo-pod release <id> --slot <dir> --ca-fingerprint <fp>', ''),
     ('', N_('                                           open both upstream gates for one publisher,')),

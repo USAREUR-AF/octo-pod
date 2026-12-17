@@ -146,7 +146,7 @@ cat <<NEXT
   The key is on the pod and was never displayed. Next:
 
     ssh $TARGET
-    sudo octo-pod join --setup-key-file $DEST --mgmt https://<netbird-host> --pod $POD
+    sudo octo-pod join --setup-key-file $DEST --mgmt https://<netbird-host> --pod $POD --site <site>
 
   It is ONE-OFF. Enrolling consumes it, and a second attempt with the same
   key does not fail cleanly: netbird neither refuses nor reports a used key,

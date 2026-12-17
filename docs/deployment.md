@@ -144,11 +144,12 @@ After installation and bootstrap, obtain an unused setup key and the management 
 from the mesh operator. Place the key in a private file on the pod, then run:
 
 ```sh
-sudo octo-pod join --setup-key-file /path/to/setup-key --mgmt https://mesh.example.test --pod pod1
+sudo octo-pod join --setup-key-file /path/to/setup-key --mgmt https://mesh.example.test --pod pod1 --site site-a
 sudo octo-pod set-mesh --mirror localhost:5000
 ```
 
-Replace the example path, URL and pod name. `join` creates the identity, enrolls the
+Replace the example path, URL, pod name and site. `--site` names the site that receives
+this pod's data; the pen's audit sinks need it. `join` creates the identity, enrolls the
 pod and converges it. Do not run `init` first. The sequence below includes minting
 and staging a key from an enrolled machine with the workstation's GOAT CLI.
 
@@ -231,7 +232,7 @@ The pod has no identity yet.
 ### 4. Give it an identity and a mesh
 
 ```bash
-sudo octo-pod join --setup-key-file /root/nb.key --mgmt https://<netbird-host> --pod <pod-name>
+sudo octo-pod join --setup-key-file /root/nb.key --mgmt https://<netbird-host> --pod <pod-name> --site <site>
 ```
 
 Writes `/etc/octo-pod`, enrols on the mesh and starts the pen. On current `main`, join
@@ -306,7 +307,7 @@ A pod that captures and retains locally needs no mesh, no setup key and no upstr
 After installation and bootstrap, use `init` in place of `join`:
 
 ```bash
-sudo octo-pod init --pod <pod-name>
+sudo octo-pod init --pod <pod-name> --site <site>
 sudo octo-pod apply
 ```
 
@@ -318,7 +319,7 @@ To join a mesh later:
 
 ```bash
 sudo octo-pod set-mesh --mgmt https://<netbird-host>
-sudo octo-pod join --setup-key-file <PATH> --mgmt https://<netbird-host> --pod <pod-name>
+sudo octo-pod join --setup-key-file <PATH> --mgmt https://<netbird-host> --pod <pod-name> --site <site>
 ```
 
 ## Installing without the script
@@ -383,7 +384,7 @@ server and the separately staged setup key:
 
 ```bash
 sudo octo-pod bootstrap -e bootstrap_mode=airgap -e image_mirror=localhost:5000
-sudo octo-pod join --setup-key-file /root/nb.key --mgmt https://<netbird-host> --pod <pod-name>
+sudo octo-pod join --setup-key-file /root/nb.key --mgmt https://<netbird-host> --pod <pod-name> --site <site>
 sudo octo-pod set-mesh --mirror localhost:5000
 ```
 

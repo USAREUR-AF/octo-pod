@@ -92,6 +92,15 @@ class Remove(unittest.TestCase):
         # Stopped before the key went: the container order in the output proves it.
         self.assertLess(out.index("removed container"), out.index("deleted private key"))
 
+    def test_the_audit_state_of_a_removed_arm_is_kept_and_named(self):
+        state = self.s.pen / "audit-state" / f"pod-x-{ARM_A}"
+        state.mkdir(parents=True)
+        (state / "watermark.json").write_text("{}\n")
+        rc, out = self.remove("arm", ARM_A, "--yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"keep audit state         {state}", out)
+        self.assertTrue((state / "watermark.json").exists())
+
     def test_keep_key_moves_an_arm_without_revoking_it(self):
         rc, out = self.remove("arm", ARM_A, "--yes", "--keep-key")
         self.assertEqual(rc, 0, out)

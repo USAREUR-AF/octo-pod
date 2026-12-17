@@ -31,11 +31,16 @@ PodmanArgs=--add-host penhost:host-gateway
 Environment=AUDIT_SUBSCRIBER_ENDPOINT=tls/penhost:{{ pen_listen_port }}
 Environment=AUDIT_SUBSCRIBER_KEY={{ sink_key }}
 Environment=AUDIT_SUBSCRIBER_ID={{ sink_sub_id }}
+Environment=AUDIT_SUBSCRIBER_RECEIVING_SITE={{ audit_receiving_site }}
+Environment=AUDIT_SUBSCRIBER_STATE_DIR=/var/lib/audit-subscriber
 Environment=AUDIT_SUBSCRIBER_CERT=/etc/zenoh/tls/pod-cert.pem
 Environment=AUDIT_SUBSCRIBER_KEY_FILE=/etc/zenoh/tls/pod-key.pem
 Environment=AUDIT_SUBSCRIBER_ROOT_CA=/etc/zenoh/tls/ca-roots.pem
 Environment=AUDIT_SUBSCRIBER_METRICS_BIND=0.0.0.0:{{ audit_metrics_port }}
 Volume={{ pen_state_dir }}/zenoh/tls:/etc/zenoh/tls:ro
+# The number of this sink's last batch, which is its time in milliseconds. The sink refuses
+# to start without it; apply makes it once, before the first start, and never again.
+Volume={{ pen_state_dir }}/audit-state/{{ sink_sub_id }}:/var/lib/audit-subscriber
 NoNewPrivileges=true
 
 [Service]

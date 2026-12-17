@@ -67,7 +67,7 @@ cosign_sha256:
 # The one primary key in https://pkgs.netbird.io/debian/public.key (uid Wiretrustee).
 # A file that carries any other key, or an extra one, is refused.
 netbird_apt_key_fingerprint: "EFE37DF047DF7CCDF1FC54FA83F79AD029778355"   # gitleaks:allow (the fingerprint of a public key)
-audit_image_upstream: "ghcr.io/usareur-af/goat-audit-subscriber@sha256:6aacd50c4f6a8937e1750374a4e0b9a1150ddffe66a81d37fdb77c9e1ff49ae5"   # sha-b6ae695
+audit_image_upstream: "ghcr.io/usareur-af/goat-audit-subscriber@sha256:bcfcb8a8d9e6644d6fcb125a7a80e7ffe07a4b75cc2d76e12020b3377d339916"   # sha-1770382
 # TLS material is chowned to this gid so the sinks can read the pod key. Wrong value =
 # `Permission denied (os error 13)` = silent audit gap with every health signal green.
 # Confirm with: podman image inspect {{ audit_image }} --format '{{ "{{" }}.Config.User{{ "}}" }}'
@@ -279,6 +279,12 @@ active_peer_readers: >-
 # Everything that reads through the downlink: one list, so a condition can never count
 # egress destinations and forget peer readers (or the reverse).
 downlink_users: "{{ active_egress + active_peer_readers }}"
+# Every audit sink this pod runs, as the suffix of its unit name: the catch-all (empty),
+# one per active publisher, and the downlink sink when something reads through it. A
+# sink's writer ID is pen_id plus the suffix, and its state directory is named by that ID.
+audit_sink_suffixes: >-
+  {{ [''] + ((active_peers + active_arms) | map(attribute='id') | map('regex_replace', '^', '-') | list)
+     + (['-downlink'] if downlink_users | length > 0 else []) }}
 
 # ---- package distribution (mesh-only) --------------------------------------
 # A pod is provisioned airgapped from removable media, then reaches out over NetBird and

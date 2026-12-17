@@ -93,8 +93,9 @@ Every change edits the pod's declaration; nothing on the running pod changes unt
 `apply`. `otp` is the short alias for every command below.
 
 - **Set up:** `bootstrap` prepares the host and loads carried images; `init` stands up
-  a pod for local capture; `join` enrolls it in a mesh; `set-mesh`, `set-lan` and
-  `set-firewall` declare how it reaches the network.
+  a pod for local capture; `join` enrolls it in a mesh; `set-site` names the site
+  that receives its data; `set-mesh`, `set-lan` and `set-firewall` declare how it reaches
+  the network.
 - **Declare what crosses:** `add-arm` / `remove-arm` for ingress feeds, `add-peer` /
   `remove-peer` for Zenoh peers, `release` to publish a captured feed to the fabric,
   `egress add` / `egress remove` for receivers, and `peer allow-read` / `revoke-read` /
@@ -149,10 +150,11 @@ Stop if either command fails.
 
 ### 3. Initialize or join
 
-For local capture without a mesh:
+`--site` names the site that receives this pod's data. The pen's audit sinks need it,
+and `apply` refuses without it. For local capture without a mesh:
 
 ```sh
-sudo octo-pod init --pod pod1 && \
+sudo octo-pod init --pod pod1 --site site-a && \
   sudo octo-pod set-mesh --mirror localhost:5000
 ```
 
@@ -160,7 +162,7 @@ Or, to join a mesh, use this **instead of `init`**. Replace the key path and URL
 with the values from your mesh operator:
 
 ```sh
-sudo octo-pod join --setup-key-file /path/to/setup-key --mgmt https://mesh.example.test --pod pod1 && \
+sudo octo-pod join --setup-key-file /path/to/setup-key --mgmt https://mesh.example.test --pod pod1 --site site-a && \
   sudo octo-pod set-mesh --mirror localhost:5000
 ```
 

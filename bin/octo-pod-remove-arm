@@ -178,6 +178,10 @@ def main():
     bundle = PEN_STATE / "bundles" / args.id
     bundlekey = bundle / "tls" / f"{cn}-key.pem"
 
+    # The number of the sink's last batch. Kept: the same id added again goes on from it.
+    pen_id = load(d / "10-pod.yml").get("pen_id") or d.name
+    audit_state = PEN_STATE / "audit-state" / f"{pen_id}-{args.id}"
+
     # Stray credential material counts as something to remove. Reaping an orphan takes
     # the container but leaves both key copies, and this verb used to answer that state
     # with "nothing to remove", while two usable private keys sat on disk.
@@ -217,6 +221,8 @@ def main():
             print(f"  !! NOT FOUND             {k}  ({label} copy), see the warning below")
     if cert.exists():
         print(f"  keep certificate         {cert}  (so past audit records still resolve)")
+    if audit_state.is_dir():
+        print(f"  keep audit state         {audit_state}  (the same id added again goes on from it)")
     if entry is not None:
         print(f"  remove declaration from  {decl_file}")
 
