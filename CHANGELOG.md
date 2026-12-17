@@ -8,6 +8,9 @@ Notable changes to octo-pod. The format follows
 
 ### Fixed
 
+- `octo-pod check` works on a pod that was never applied, and after `add-peer` or `add-arm`.
+  Before, it stopped at the first systemd unit or key that only `apply` creates. It still
+  fails on a missing unit that `apply` would not write.
 - `octo-pod apply` could not pull the Zenoh router image on stock Ubuntu 24.04, because
   Podman there refuses an image name with no registry. The pin now names `docker.io`. The
   digest is unchanged, and a mirror holds the image at the same path as before.
