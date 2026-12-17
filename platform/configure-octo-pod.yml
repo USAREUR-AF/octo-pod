@@ -502,7 +502,8 @@
       loop: [pen-cert-expiry.timer, pen-cert-renew.timer]
       register: _cert_timers
       failed_when: >-
-        _cert_timers is failed and not (ansible_check_mode and _cert_units is changed and
+        _cert_timers is failed and not (ansible_check_mode and
+        item in (_cert_units.results | selectattr('changed') | map(attribute='item.name')) and
         'Could not find the requested service' in _cert_timers.msg | default(''))
       tags: [certs]
 
@@ -565,7 +566,8 @@
         daemon_reload: true
       register: _watchdog_timer
       failed_when: >-
-        _watchdog_timer is failed and not (ansible_check_mode and _watchdog_units is changed and
+        _watchdog_timer is failed and not (ansible_check_mode and
+        'octo-watchdog.timer' in (_watchdog_units.results | selectattr('changed') | map(attribute='item.name')) and
         'Could not find the requested service' in _watchdog_timer.msg | default(''))
       tags: [watchdog]
 
@@ -1306,7 +1308,11 @@
       register: _pen_up
       failed_when: >-
         _pen_up is failed and not (ansible_check_mode and
-        (_router_unit is changed or _sink_unit is changed or _publisher_sink_units is changed) and
+        item | replace('.service', '') in
+        ((['octo-pen-zenoh-router'] if _router_unit is changed else [])
+         + (['octo-pen-audit-sink'] if _sink_unit is changed else [])
+         + (_publisher_sink_units.results | selectattr('changed') | map(attribute='item.id')
+            | map('regex_replace', '^', 'octo-pen-audit-sink-') | list)) and
         'Could not find the requested service' in _pen_up.msg | default(''))
       tags: [pen, onboard]
 
