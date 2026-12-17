@@ -6,8 +6,30 @@ Notable changes to octo-pod. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An existing pod must name its receiving site before the next `apply`:**
+  `sudo octo-pod set-site <name>`. The pen's audit sinks now put the site that received the
+  data into each record they make, and do not start without it. On a pod they count the
+  records and keep none, as before. There is no default: `apply` refuses a pod that declares
+  no site, and leaves its running pen and audit sinks as they are. New pods give it with
+  `--site` on `octo-pod join` and `octo-pod init`; `join` refuses without it before it uses
+  the setup key.
+- The audit sinks run audit subscriber `sha-1770382`, which numbers each batch by its time.
+  Each sink keeps the last number in `/var/lib/octo-pen/audit-state/<sink>`, so a clock that
+  steps back never repeats one. `apply` makes that state once, before a sink's first start,
+  and never replaces it. `remove-arm` keeps it.
+
 ### Fixed
 
+- `octo-pod apply` restarts an audit sink whose unit file changed. Before, a running sink
+  kept its old image and settings until the router restarted.
+- `octo-pod apply` starts the audit sink for the downlink. Before, it wrote the unit file
+  and did not start it.
+- `octo-pod apply` stops an audit sink that nothing declares any more. Before, it deleted the
+  unit file and left the sink running.
+- `octo-pod apply` pulls the pen's images before it writes the pen's unit files. If a pull
+  fails, the unit files still describe what is running.
 - `octo-pod apply` could not pull the Zenoh router image on stock Ubuntu 24.04, because
   Podman there refuses an image name with no registry. The pin now names `docker.io`. The
   digest is unchanged, and a mirror holds the image at the same path as before.

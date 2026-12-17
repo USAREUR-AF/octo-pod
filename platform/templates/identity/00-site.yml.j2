@@ -7,3 +7,7 @@ lan_iface: ""
 lan_ip: ""
 lan_prefix: 24
 network_managed: true     # false if something else already owns this NIC
+
+# The site that receives this pod's data. The audit sinks need it, and apply refuses
+# without it. Set it with: octo-pod set-site <name>
+audit_receiving_site: ""

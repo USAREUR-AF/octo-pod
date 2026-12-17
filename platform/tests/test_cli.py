@@ -309,6 +309,7 @@ def check_declare_refusal(repo, check):
         nonroot = SHIM.replace("lambda: 0", "lambda: 1000")
         for args in ([], ["add-arm", "fixture-arm", "--udp", "5000"],
                      ["set-lan", "--iface", "eth1", "--addr", "192.0.2.10/24"],
+                     ["set-site", "site-a"],
                      ["release", "fixture-arm", "--slot", "unused-fixture"]):
             result = subprocess.run(
                 [sys.executable, "-c", nonroot, str(pathlib.Path(repo) / "bin/octo-pod-declare"),

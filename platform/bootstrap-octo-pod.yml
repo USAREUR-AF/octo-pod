@@ -876,7 +876,7 @@
         msg: >-
           The agent is installed but this box has not joined a mesh. That is expected at
           this stage. Enrolment happens in step 2, which is where the key arrives:
-          `octo-pod join --setup-key <KEY> --mgmt <url> --pod <name>`. A pod that only
+          `octo-pod join --setup-key <KEY> --mgmt <url> --pod <name> --site <site>`. A pod that only
           captures locally never needs one — its publishers reach it over the LAN.
       when:
         - "'Management: Connected' not in (_nb_status.stdout | default(''))"
@@ -1368,7 +1368,7 @@
           enrolment is step 2 (octo-pod join) and the bridge source is only needed to
           publish upstream.
         success_msg: >-
-          Box ready. Next: octo-pod join --setup-key <KEY> --mgmt <URL> --pod <name>
+          Box ready. Next: octo-pod join --setup-key <KEY> --mgmt <URL> --pod <name> --site <site>
         quiet: true
       tags: [always]
 

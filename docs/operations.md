@@ -111,6 +111,17 @@ If the sensor is on a dedicated ingest NIC, give the pod its address there first
 sudo octo-pod set-lan --iface eth1 --addr 10.1.2.10/24
 ```
 
+### The receiving site
+
+The pen's audit sinks put the name of the site that received the data into each record they
+make, and do not start without it. On a pod they count the records and keep none.
+`join --site` and `init --site` set the name; `set-site` changes it, and the sinks take the
+new one at the next `apply`:
+
+```bash
+sudo octo-pod set-site site-a
+```
+
 ### A partner that speaks Zenoh
 
 The LAN/read controls, `peer` commands and the `zenoh://` destination below require
@@ -146,6 +157,7 @@ sudo octo-pod apply
 | Containers | Stopped and deleted first |
 | Private key, both copies | Deleted: the pen's and the arm's own |
 | Certificate | **Kept**, so past audit records still resolve |
+| Audit state | **Kept** in `audit-state/<pen>-<id>`. The same id added again goes on from its last batch number |
 | Declaration | Removed last |
 | ACL grant | Left until you converge. Inert once the key is gone |
 
@@ -528,6 +540,8 @@ session open, naming the peer by Zenoh id rather than CN:
 | Dial-out feed never connects | a listening arm pointed at a sensor that also listens. It needs `--dial` |
 | `verify` fails on `drift` | a declared publisher is not sending. For an occasional feed set `expect: { continuous: false }` |
 | Sink looks healthy, no data | a failed audit subscriber continues to serve metrics. Check `goat_audit_subscriber_session_state` |
+| `apply` says the pod has no valid receiving site | nobody has declared it. Run `sudo octo-pod set-site <name>`, then `apply` |
+| An audit sink exits with `missing batch state` | its state directory is empty. Run `sudo octo-pod apply`, which makes the first state, then start the sink |
 | Everything stops after a router restart | sinks do not reconnect on their own. Run `sudo octo-pod apply` |
 | `octo-pod: command not found` | package installation did not finish |
 | `check` says "not a pod yet" | `join` or `init` has not run |

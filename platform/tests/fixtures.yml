@@ -13,6 +13,7 @@ pen_listen_port: 7447
 zenoh_image: "eclipse/zenoh:1.9.0"
 audit_image: "ghcr.io/usareur-af/goat-audit-subscriber:sha-deadbeef"
 audit_runtime_uid: 65532
+audit_receiving_site: site-test
 mesh_ip: "100.127.0.1"
 
 pen_firstparty_namespaces:

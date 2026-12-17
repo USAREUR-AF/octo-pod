@@ -45,12 +45,16 @@ With the images available and recovery prepared, select the exact reviewed versi
 
 ```bash
 sudo octo-pod upgrade --to <version> &&
+sudo octo-pod set-site <site> &&    # once, if the pod has not declared its site
 sudo octo-pod check &&
 sudo octo-pod apply &&
 sudo octo-pod version &&
 sudo octo-pod verify &&
 sudo octo-pod verify-flowing       # for a declared continuous feed
 ```
+
+`set-site` names the site that receives the pod's data. `apply` refuses without it and
+leaves the running pen and audit sinks as they are.
 
 Stop on a failed step. Verify fresh data at the receiver as well; local counters alone do
 not prove delivery. The new software verifies the signed manifest and downloaded artifact
@@ -68,6 +72,15 @@ sudo octo-pod check &&
 sudo octo-pod apply &&
 sudo octo-pod verify
 ```
+
+A version older than the one that added `set-site` writes the old units but does not restart
+running audit sinks. After a rollback to such a version, restart them by hand:
+
+```bash
+sudo systemctl restart 'octo-pen-audit-sink*.service'
+```
+
+The old sinks ignore `audit-state`. Keep it: a later upgrade goes on from it.
 
 This rolls back software, not retained data, credentials or configuration. Use the tested
 recovery procedure when those changed.

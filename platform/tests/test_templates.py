@@ -163,7 +163,8 @@ def load_shipped_ctx(**overrides):
     # Lists group_vars derives from other lists. Plain Jinja renders each to a string, so
     # `a + b` would concatenate text; derive_downlink() computes them as lists instead, and
     # check_downlink_users_parity proves that computation matches ansible's own.
-    for derived in ("active_peer_readers", "downlink_users", "active_zenoh_egress"):
+    # audit_sink_suffixes is read by the playbook only, never by a template.
+    for derived in ("active_peer_readers", "downlink_users", "active_zenoh_egress", "audit_sink_suffixes"):
         ctx.pop(derived, None)
 
     def resolve(v):
@@ -321,6 +322,11 @@ def main():
               f"Environment=AUDIT_SUBSCRIBER_KEY={p_['namespace']}\n" in sink)
         check(f"{p_['id']}: sink restarts WITH the router (PartOf — the orphan-sink repair, structural)",
               "PartOf=octo-pen-zenoh-router.service" in sink)
+        check(f"{p_['id']}: sink names the receiving site",
+              f"Environment=AUDIT_SUBSCRIBER_RECEIVING_SITE={ctx['audit_receiving_site']}\n" in sink)
+        check(f"{p_['id']}: sink mounts the state directory of its own writer ID, writable",
+              "Environment=AUDIT_SUBSCRIBER_STATE_DIR=/var/lib/audit-subscriber\n" in sink
+              and f"Volume={ctx['pen_state_dir']}/audit-state/testpod-{p_['id']}:/var/lib/audit-subscriber\n" in sink)
         # On host-net its peer listener collides with the router on :7447.
         check(f"{p_['id']}: sink not on host networking", "Network=host" not in sink)
 
@@ -333,6 +339,7 @@ def main():
           "reap sink units no declaration names" in play)
     for p_ in disabled:
         check(f"{p_['id']} (enabled:false) gets no unit by construction", True)
+    check_audit_state(play)
 
     print("\narm quadlets — templates/arm/octo-arm.container.j2 (one template, every arm)")
     # The env contract lives in ONE template (it was env.j2; the compose-era
@@ -611,6 +618,7 @@ def main():
     check_firewall_mesh_port_discovery()
     check_firewall_mesh_mgmt_addresses()
     check_downlink_users_parity()
+    check_sink_reap()
     check_peer_reads(ctx)
     check_peer_cli()
     check_peer_declaration_gate()
@@ -1391,6 +1399,43 @@ def check_downlink_users_parity():
                 "users": [x["id"] for x in ctx["downlink_users"]]}
         check(f"{label}: ansible and the harness agree on who reads the downlink",
               got == want, f"ansible {got}, harness {want}")
+
+
+def check_sink_reap():
+    """The playbook's sink reap task, run unmodified by ansible-playbook with a recording
+    systemctl: a sink no declaration names is stopped by its real unit name before its file
+    goes. Plain Jinja reads escapes in the name differently, so only Ansible can show it."""
+    import os
+    import shutil
+    import tempfile
+
+    print("\naudit sinks — the reap task, run by ansible-playbook")
+    if not shutil.which("ansible-playbook"):
+        print("  SKIP  no ansible-playbook here; CI installs ansible-core")
+        return
+    tasks = yaml.safe_load((HERE.parent / "configure-octo-pod.yml").read_text())[0]["tasks"]
+    task = next(t for t in tasks if t.get("name") == "pen — reap sink units no declaration names")
+    task = {k: v for k, v in task.items() if k != "notify"}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        unit, calls, stub = tmp / "octo-pen-audit-sink-downlink.container", tmp / "calls", tmp / "bin"
+        unit.write_text("")
+        stub.mkdir()
+        (stub / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+        (stub / "systemctl").chmod(0o755)
+        pb = tmp / "p.yml"
+        pb.write_text(yaml.safe_dump([{
+            "hosts": "localhost", "gather_facts": False,
+            "vars": {"active_peers": [], "active_arms": [], "downlink_users": [],
+                     "_sink_units": {"files": [{"path": str(unit)}]}},
+            "tasks": [task]}], sort_keys=False))
+        r = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(pb)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           env=dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}"))
+        called = calls.read_text().split("\n")[0] if calls.exists() else (r.stdout + r.stderr)[-600:]
+        check("a sink no declaration names is stopped by its unit name",
+              called == "stop octo-pen-audit-sink-downlink.service", called)
+        check("and its unit file is deleted", r.returncode == 0 and not unit.exists())
 
 
 def check_firewall_mesh_port_discovery():
@@ -2491,6 +2536,40 @@ def check_image_carries_what_the_playbooks_install():
           locked is not None and pin is not None and locked.group(1) == pin.group(1)
           and "--hash=sha256:" in lock,
           f"lock {locked.group(1) if locked else None}, group_vars {pin.group(1) if pin else None}")
+
+
+def check_audit_state(play):
+    """The order and the conditions of the audit sinks' state tasks in the playbook."""
+    import yaml
+
+    tasks = yaml.safe_load(play)[0]["tasks"]
+    names = [t.get("name") for t in tasks]
+    at = names.index
+
+    def task(name):
+        return tasks[at(name)]
+
+    first = task("pen — first audit state, once per sink")["ansible.builtin.command"]
+    check("the first audit state is made only where no watermark exists",
+          first["creates"].endswith("/watermark.json")
+          and first["argv"][-2:] == ["--initialize-state-after", "0"], str(first))
+    check("images and audit state are ready before any unit file changes",
+          at("pen — an image it cannot get cannot be started")
+          < at("pen — audit state directories")
+          < at("pen — first audit state, once per sink")
+          < at("pen — router quadlet") < at("pen — catch-all audit sink quadlet"))
+    # A running sink keeps its old image until it restarts.
+    up = task("pen — up")
+    check("a sink whose unit changed is restarted, not only started",
+          "restarted" in up["ansible.builtin.systemd"]["state"]
+          and all(reg in up["vars"]["_changed_sinks"] for reg in
+                  (task("pen — catch-all audit sink quadlet")["register"],
+                   task("pen — per-publisher audit sink quadlets")["register"],
+                   task("pen — downlink audit sink quadlet")["register"])))
+    site = task("publishers — the audit sinks can name this pod's site")
+    check("a pod with no receiving site is refused before its pen changes, whatever the tags",
+          site["tags"] == ["always"]
+          and at(site["name"]) < at("pen — router ACL"))
 
 
 def check_declare_set_firewall():

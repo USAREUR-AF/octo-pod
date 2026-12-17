@@ -40,3 +40,8 @@ network_managed: true
 # publishers need no entry. A wrong value here sends you hunting a firewall rule that
 # does not exist.
 partner_subnet: ""              # e.g. "10.20.8.0/22"
+
+# ---- audit ------------------------------------------------------------------
+# The site that receives this pod's data. The audit sinks need it, and apply refuses
+# without it. Set it with: octo-pod set-site <name>
+audit_receiving_site: "site-example"
