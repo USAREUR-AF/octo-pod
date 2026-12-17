@@ -614,6 +614,7 @@ def main():
     check_peer_reads(ctx)
     check_peer_cli()
     check_peer_declaration_gate()
+    check_units_on_a_first_check()
     check_the_cli_never_prints_a_setup_key()
     return finish()
 
@@ -1341,6 +1342,76 @@ def check_peer_declaration_gate():
     arm = {"id": "radar9", "enabled": True, "cert_cn": "octo-arm-radar9", "namespace": "raw/radar9/**",
            "read_keys": ["1d18de66e8a09a5e68170b3b3de6563b/x"]}
     check("the gate refuses an arm with read_keys (no identity to read with)", gate([], [arm]) is False)
+
+
+def check_units_on_a_first_check():
+    """Every task that starts or enables a unit, run unmodified by ansible-playbook on a host
+    where no unit exists. `octo-pod check` writes no unit file, so it accepts a missing unit
+    whose file it would write, and no other. `apply` accepts none."""
+    import os
+    import shutil
+    import tempfile
+
+    print("\nfirst check — units and keys that only apply creates")
+    if not shutil.which("ansible-playbook"):
+        print("  SKIP  no ansible-playbook here; CI installs ansible-core")
+        return
+    play = yaml.safe_load((HERE.parent / "configure-octo-pod.yml").read_text())[0]
+    # Not ours to create, or never allowed to fail the play.
+    other = {"self-heal — services enabled", "restart journald"}
+    units = [t for t in [*leaf_tasks(play["tasks"]), *play["handlers"]]
+             if (t.get("ansible.builtin.systemd") or {}).get("name")
+             and t["name"] not in other and t.get("failed_when") is not False]
+    keys = next(t for t in play["tasks"] if t.get("name") == "pen — keys readable by the nonroot container runtime")
+    check("the unit tasks are found", len(units) >= 11, str([t["name"] for t in units]))
+
+    def failed(tasks, changed, *args):
+        """The names of the tasks that fail when the unit files are (not) to be written."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "systemctl").write_text(
+                '#!/bin/sh\ncase " $* " in *" show "*) echo LoadState=not-found; echo ActiveState=inactive; exit 0;; esac\nexit 1\n')
+            (tmp / "systemctl").chmod(0o755)
+            wrote = {"changed": changed}
+            facts = dict.fromkeys(("_cert_units", "_watchdog_units", "_health_timer_unit", "_router_unit",
+                                   "_sink_unit", "_publisher_sink_units", "_builtin_arm_unit", "_fw_unit",
+                                   "_uplink_unit", "_downlink_unit"), wrote)
+            facts.update(
+                health_pub_enabled=True, arm_enabled=True, pod_firewall_enabled=True, fabric_slot_anchor="slot",
+                downlink_users=["c2"], active_peers=[{"id": "p1"}], active_arms=[{"id": "a1"}],
+                egress_session_schemes=["sapient"], pen_state_dir=str(tmp), audit_runtime_uid=os.getgid(),
+                _rendered_partner_arms={"results": [dict(wrote, item={"id": "a1", "namespace": "raw/a1/**"})]},
+                _egress_units={"results": [dict(wrote, dest={"id": "c2", "dest": "tcp://192.0.2.1:1"})]})
+            pb = tmp / "p.yml"
+            pb.write_text(yaml.safe_dump([{
+                "hosts": "localhost", "gather_facts": False, "vars": facts,
+                "tasks": [dict({k: v for k, v in t.items() if k != "notify"}, ignore_errors=True) for t in tasks]}],
+                sort_keys=False, allow_unicode=True))
+            r = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", *args, str(pb)],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               env=dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}",
+                                        ANSIBLE_STDOUT_CALLBACK="json", ANSIBLE_LOCALHOST_WARNING="false"))
+            try:
+                ran = json.loads(r.stdout)["plays"][0]["tasks"]
+                hosts = {t["task"]["name"]: t["hosts"]["localhost"] for t in ran}
+            except (ValueError, KeyError, IndexError):
+                return (r.stdout + r.stderr)[-600:]
+            if len(hosts) != len(tasks) or any(h.get("skipped") for h in hosts.values()):
+                return f"not every task ran: {sorted(hosts)}"
+            return sorted(n for n, h in hosts.items() if h.get("failed"))
+
+    names = sorted(t["name"] for t in units)
+    # Its handler runs only when the same check reported its file as changed.
+    handler = "enable net-isolation"
+    got = failed(units, True, "--check")
+    check("check accepts each missing unit it would write", got == [], str(got))
+    got = failed(units, False, "--check")
+    check("check still fails on a unit that is missing for another reason",
+          got == [n for n in names if n != handler], str(got))
+    got = failed(units, True)
+    check("apply fails on every missing unit", got == names, str(got))
+    check("check accepts keys that apply would mint", failed([keys], True, "--check") == [])
+    check("apply fails on a missing key", failed([keys], True) == [keys["name"]])
 
 
 def check_downlink_users_parity():

@@ -16,6 +16,10 @@
 #     report a clean create and then fail for real
 # A green check proves the diffs are right. It does not prove the play completes.
 #
+# Check mode writes no unit file, so the unit a later task starts may not exist yet. Those
+# tasks accept a missing unit only when the same check says its file would be written. Any
+# other missing unit still fails the check.
+#
 # Highest-risk task is the one owning the ingest NIC — that is how a LAN publisher
 # reaches us, and its handler reapplies the connection.
 - name: octo-pod box
@@ -485,6 +489,7 @@
             [Install]
             WantedBy=timers.target
       loop_control: { label: "{{ item.name }}" }
+      register: _cert_units
       notify: reload systemd
       tags: [certs]
 
@@ -495,6 +500,10 @@
         state: started
         daemon_reload: true
       loop: [pen-cert-expiry.timer, pen-cert-renew.timer]
+      register: _cert_timers
+      failed_when: >-
+        _cert_timers is failed and not (ansible_check_mode and _cert_units is changed and
+        'Could not find the requested service' in _cert_timers.msg | default(''))
       tags: [certs]
 
     # Run it once at converge time. A pod provisioned from an image built long ago can
@@ -544,6 +553,7 @@
             [Install]
             WantedBy=timers.target
       loop_control: { label: "{{ item.name }}" }
+      register: _watchdog_units
       notify: reload systemd
       tags: [watchdog]
 
@@ -553,6 +563,10 @@
         enabled: true
         state: started
         daemon_reload: true
+      register: _watchdog_timer
+      failed_when: >-
+        _watchdog_timer is failed and not (ansible_check_mode and _watchdog_units is changed and
+        'Could not find the requested service' in _watchdog_timer.msg | default(''))
       tags: [watchdog]
 
     # ================================================ the pod's own health
@@ -623,6 +637,7 @@
           AccuracySec=5
           [Install]
           WantedBy=timers.target
+      register: _health_timer_unit
       when: health_pub_enabled | default(false) | bool
       tags: [health, onboard]
 
@@ -632,6 +647,10 @@
         enabled: true
         state: started
         daemon_reload: true
+      register: _health_timer
+      failed_when: >-
+        _health_timer is failed and not (ansible_check_mode and _health_timer_unit is changed and
+        'Could not find the requested service' in _health_timer.msg | default(''))
       when: health_pub_enabled | default(false) | bool
       tags: [health, onboard]
 
@@ -1040,6 +1059,10 @@
         group: "{{ audit_runtime_uid }}"
         mode: "0640"
       loop: "{{ ['pod-key.pem'] + (['health-key.pem'] if (health_pub_enabled | default(false) | bool) else []) }}"
+      register: _pen_keys
+      failed_when: >-
+        _pen_keys is failed and not (ansible_check_mode and
+        'is absent, cannot continue' in _pen_keys.msg | default(''))
       notify: restart health publisher
       tags: [pen, onboard]
 
@@ -1134,6 +1157,7 @@
         src: pen/octo-pen-zenoh-router.container.j2
         dest: /etc/containers/systemd/octo-pen-zenoh-router.container
         mode: "0644"
+      register: _router_unit
       notify:
         - reload systemd
         - restart pen router
@@ -1148,6 +1172,7 @@
         sink_suffix: ""
         sink_key: "{{ pen_namespace }}/**"
         sink_sub_id: "{{ pen_id }}"
+      register: _sink_unit
       notify: reload systemd
       tags: [pen, onboard]
 
@@ -1164,6 +1189,7 @@
         sink_sub_id: "{{ pen_id }}-{{ item.id }}"
       loop: "{{ active_peers + active_arms }}"
       loop_control: { label: "{{ item.id }}" }
+      register: _publisher_sink_units
       notify: reload systemd
       tags: [pen, onboard]
 
@@ -1277,6 +1303,11 @@
               | map(attribute='id')
               | map('regex_replace', '^(.*)$', 'octo-pen-audit-sink-\1.service')
               | list) }}
+      register: _pen_up
+      failed_when: >-
+        _pen_up is failed and not (ansible_check_mode and
+        (_router_unit is changed or _sink_unit is changed or _publisher_sink_units is changed) and
+        'Could not find the requested service' in _pen_up.msg | default(''))
       tags: [pen, onboard]
 
     # The router restart above orphans every sink that was already running, because they
@@ -1464,6 +1495,7 @@
           tls_dir: "{{ arm_tls_dir }}"
           udp_feeds: "{{ arm_udp_feeds | default('') }}"
           tcp_feeds: "{{ arm_feeds | default('') }}"
+      register: _builtin_arm_unit
       when: arm_enabled | default(false)
       notify: reload systemd
       tags: [arm, onboard]
@@ -1473,6 +1505,10 @@
         name: octo-tcp-ingest.service
         state: started
         daemon_reload: true
+      register: _builtin_arm_up
+      failed_when: >-
+        _builtin_arm_up is failed and not (ansible_check_mode and _builtin_arm_unit is changed and
+        'Could not find the requested service' in _builtin_arm_up.msg | default(''))
       when: arm_enabled | default(false)
       tags: [arm, onboard]
 
@@ -1680,6 +1716,10 @@
         state: "{{ 'restarted' if item.changed else 'started' }}"
       loop: "{{ _rendered_partner_arms.results | default([]) }}"
       loop_control: { label: "{{ item.item.id }} ({{ item.item.namespace }})" }
+      register: _partner_arm_up
+      failed_when: >-
+        _partner_arm_up is failed and not (ansible_check_mode and item.changed and
+        'Could not find the requested service' in _partner_arm_up.msg | default(''))
       tags: [arm, onboard]
 
     # ==================================================================== egress
@@ -1982,6 +2022,10 @@
              else ('restarted' if item.changed else 'started') }}
       loop: "{{ _egress_units.results | default([]) }}"
       loop_control: { label: "{{ item.dest.id }}" }
+      register: _egress_up
+      failed_when: >-
+        _egress_up is failed and not (ansible_check_mode and item.changed and
+        'Could not find the requested service' in _egress_up.msg | default(''))
       tags: [egress, onboard]
 
     # ================================================================== firewall
@@ -2134,6 +2178,7 @@
           RemainAfterExit=yes
           [Install]
           WantedBy=multi-user.target
+      register: _fw_unit
       when: pod_firewall_enabled | bool
       tags: [firewall]
 
@@ -2142,6 +2187,10 @@
         name: octo-pod-firewall.service
         enabled: true
         daemon_reload: true
+      register: _fw_enabled
+      failed_when: >-
+        _fw_enabled is failed and not (ansible_check_mode and _fw_unit is changed and
+        'Could not find the requested service' in _fw_enabled.msg | default(''))
       when: pod_firewall_enabled | bool
       tags: [firewall]
 
@@ -2383,6 +2432,10 @@
             name: octo-uplink-bridge.service
             state: "{{ 'restarted' if _uplink_unit.changed else 'started' }}"
             daemon_reload: true
+          register: _uplink_up
+          failed_when: >-
+            _uplink_up is failed and not (ansible_check_mode and _uplink_unit is changed and
+            'Could not find the requested service' in _uplink_up.msg | default(''))
       # Non-empty, not merely defined: `identity write` always emits the key and
       # leaves it "" when the token carried no slot — which it says out loud —
       # so `is defined` is true on every pod and this fired on pods that have
@@ -2436,6 +2489,10 @@
         name: octo-downlink-bridge.service
         state: "{{ 'restarted' if _downlink_unit.changed else 'started' }}"
         daemon_reload: true
+      register: _downlink_up
+      failed_when: >-
+        _downlink_up is failed and not (ansible_check_mode and _downlink_unit is changed and
+        'Could not find the requested service' in _downlink_up.msg | default(''))
       when:
         - (downlink_users | default([], true)) | length > 0
         - fabric_slot_anchor | default('') | length > 0
@@ -2551,3 +2608,7 @@
       ansible.builtin.systemd: { daemon_reload: true }
     - name: enable net-isolation
       ansible.builtin.systemd: { name: net-isolation, enabled: true }
+      register: _net_isolation
+      failed_when: >-
+        _net_isolation is failed and not (ansible_check_mode and
+        'Could not find the requested service' in _net_isolation.msg | default(''))
