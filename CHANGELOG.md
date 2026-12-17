@@ -8,6 +8,11 @@ Notable changes to octo-pod. The format follows
 
 ### Fixed
 
+- `octo-pod apply` works on a pod that declares an arm. Before, it stopped at
+  `partner-arm — quadlet` with "'_kind' is undefined".
+- `octo-pod apply` stops an arm or an egress container that nothing declares any more.
+  Before, it deleted the unit file, left the container running, and then stopped at its own
+  check for undeclared containers.
 - `octo-pod apply` could not pull the Zenoh router image on stock Ubuntu 24.04, because
   Podman there refuses an image name with no registry. The pin now names `docker.io`. The
   digest is unchanged, and a mirror holds the image at the same path as before.

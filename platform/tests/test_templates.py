@@ -346,6 +346,9 @@ def main():
         env_vals = dict(l[len("Environment="):].split("=", 1)
                         for l in unit.splitlines() if l.startswith("Environment="))
         prefix = a["namespace"].removesuffix("/**")
+        # Plain Jinja renders a name used before it is set as nothing; Ansible stops.
+        check(f"{a['id']}: the unit file names itself by its kind",
+              f"# /etc/containers/systemd/octo-{kind}-{a['id']}.container " in unit, unit.splitlines()[0])
         check(f"{a['id']}: key prefix matches the ACL grant",
               env_vals.get(f"{ep}_KEY_PREFIX") == prefix, f"got {env_vals.get(ep + '_KEY_PREFIX')!r}")
         check(f"{a['id']}: allow_sources present (an arm's only access control)",
@@ -614,6 +617,7 @@ def main():
     check_peer_reads(ctx)
     check_peer_cli()
     check_peer_declaration_gate()
+    check_unit_reap()
     check_the_cli_never_prints_a_setup_key()
     return finish()
 
@@ -1295,6 +1299,43 @@ def check_peer_cli():
               code == 0 and names == ["c2/README.md", "c2/tls/ca-roots.pem",
                                       "c2/tls/octo-peer-c2-cert.pem", "c2/tls/octo-peer-c2-key.pem"]
               and (arc.stat().st_mode & 0o777) == 0o600 and "sha256" in out, f"{out} {names}")
+
+
+def check_unit_reap():
+    """The playbook's arm and egress reap tasks, run unmodified by ansible-playbook with a
+    recording systemctl: a unit no declaration names is stopped by its real name before its
+    file goes. Plain Jinja reads escapes in the name differently, so only Ansible can show it."""
+    import os
+    import shutil
+    import tempfile
+
+    print("\narm and egress cleanup — the reap tasks, run by ansible-playbook")
+    if not shutil.which("ansible-playbook"):
+        print("  SKIP  no ansible-playbook here; CI installs ansible-core")
+        return
+    tasks = yaml.safe_load((HERE.parent / "configure-octo-pod.yml").read_text())[0]["tasks"]
+    for name, found, unit in (
+            ("partner-arm — reap arm units no declaration names", "_arm_units", "octo-udp-ingest-gone"),
+            ("egress — reap egress units no declaration names", "_egress_on_disk", "octo-egress-gone")):
+        task = {k: v for k, v in next(t for t in tasks if t.get("name") == name).items() if k != "notify"}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            path, calls, stub = tmp / f"{unit}.container", tmp / "calls", tmp / "bin"
+            path.write_text("")
+            stub.mkdir()
+            (stub / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n')
+            (stub / "systemctl").chmod(0o755)
+            pb = tmp / "p.yml"
+            pb.write_text(yaml.safe_dump([{
+                "hosts": "localhost", "gather_facts": False,
+                "vars": {"active_arms": [], "active_egress": [], found: {"files": [{"path": str(path)}]}},
+                "tasks": [task]}], sort_keys=False))
+            r = subprocess.run(["ansible-playbook", "-i", "localhost,", "-c", "local", str(pb)],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               env=dict(os.environ, PATH=f"{stub}:{os.environ['PATH']}"))
+            called = calls.read_text().strip() if calls.exists() else (r.stdout + r.stderr)[-600:]
+            check(f"{unit}: stopped by its unit name", called == f"stop {unit}.service", called)
+            check(f"{unit}: its unit file is deleted", r.returncode == 0 and not path.exists())
 
 
 def check_peer_declaration_gate():

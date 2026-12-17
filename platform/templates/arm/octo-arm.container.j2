@@ -2,6 +2,7 @@
 SPDX-FileCopyrightText: 2026 U.S. Federal Government (in countries where recognized)
 SPDX-License-Identifier: Apache-2.0
 -#}
+{% set _kind = a.kind | default('tcp-ingest' if a.transport is not defined else ('udp-ingest' if a.transport == 'udp' else 'tcp-ingest')) %}
 # /etc/containers/systemd/octo-{{ _kind }}{{ '-' ~ a.id if a.id is defined }}.container — MANAGED BY ANSIBLE
 {#
    ONE template for every arm — the pod's built-in one and every per-publisher
@@ -19,7 +20,6 @@ SPDX-License-Identifier: Apache-2.0
    Caller supplies `a` (the arm dict) exactly as before: a per-publisher arm
    passes its 30-arms.yml entry; the built-in arm passes feeds ready-made.
 #}
-{% set _kind = a.kind | default('tcp-ingest' if a.transport is not defined else ('udp-ingest' if a.transport == 'udp' else 'tcp-ingest')) %}
 {% set _envp = {'udp-ingest': 'UDP_INGEST', 'tcp-ingest': 'TCP_INGEST', 'tcp-connect': 'TCP_CONNECT'}[_kind] %}
 {% set _image = {'udp-ingest': udp_ingest_image, 'tcp-ingest': tcp_ingest_image, 'tcp-connect': tcp_connect_image}[_kind] %}
 {% set _prefix = a.namespace | regex_replace('/\*\*$', '') if a.namespace is defined else a.key_prefix %}
